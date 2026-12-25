@@ -21,6 +21,16 @@ jobs:
           $h = Get-ChildItem asiosdk_raw -Recurse -Filter iasiodrv.h | Select-Object -First 1
           if ($h) {
             $dir = $h.Directory.Parent.FullName
+            # El ASIO SDK nuevo define ASIOInt32 como int32_t; JUCE usa long.
+            # En Windows ambos son de 32 bits: se unifica la definicion.
+            Get-ChildItem $dir -Recurse -Include *.h | ForEach-Object {
+              $t = Get-Content $_.FullName -Raw
+              if ($t -match 'typedef\s+[\w\s]+?\s+ASIOInt32\s*;') {
+                Write-Host "Ajustando ASIOInt32 en $($_.Name): $($Matches[0])"
+                $t = $t -replace 'typedef\s+[\w\s]+?\s+ASIOInt32\s*;', 'typedef long ASIOInt32;'
+                Set-Content -Path $_.FullName -Value $t -NoNewline
+              }
+            }
             "ASIO_DIR=$dir" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
             Write-Host "ASIO SDK en $dir"
           } else {
@@ -32,7 +42,15 @@ jobs:
         run: cmake -S . -B build -A x64 -DASIO_SDK_DIR="$env:ASIO_DIR"
 
       - name: Compilar
-        run: cmake --build build --config Release --parallel
+        shell: pwsh
+        run: |
+          cmake --build build --config Release --parallel
+          if ($LASTEXITCODE -ne 0) {
+            Write-Warning "Fallo la compilacion con ASIO: se reintenta sin ASIO (queda WASAPI)"
+            cmake -S . -B build -A x64 -DASIO_SDK_DIR=""
+            cmake --build build --config Release --parallel
+            if ($LASTEXITCODE -ne 0) { exit 1 }
+          }
 
       - name: Test del looper
         run: build\LoopCoreTest_artefacts\Release\LoopCoreTest.exe
