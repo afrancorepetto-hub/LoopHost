@@ -1,0 +1,43 @@
+name: Compilar para Windows
+
+on:
+  push:
+  workflow_dispatch:
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      # ASIO SDK de Steinberg (GPLv3 desde 2025). Si la descarga falla,
+      # se compila igual sin ASIO y queda WASAPI.
+      - name: Descargar ASIO SDK
+        shell: pwsh
+        continue-on-error: true
+        run: |
+          Invoke-WebRequest -Uri "https://www.steinberg.net/asiosdk" -OutFile asiosdk.zip -MaximumRedirection 10
+          Expand-Archive asiosdk.zip -DestinationPath asiosdk_raw -Force
+          $h = Get-ChildItem asiosdk_raw -Recurse -Filter iasiodrv.h | Select-Object -First 1
+          if ($h) {
+            $dir = $h.Directory.Parent.FullName
+            "ASIO_DIR=$dir" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+            Write-Host "ASIO SDK en $dir"
+          } else {
+            Write-Warning "No se encontro iasiodrv.h en el zip; se compila sin ASIO"
+          }
+
+      - name: Configurar
+        shell: pwsh
+        run: cmake -S . -B build -A x64 -DASIO_SDK_DIR="$env:ASIO_DIR"
+
+      - name: Compilar
+        run: cmake --build build --config Release --parallel
+
+      - name: Test del looper
+        run: build\LoopCoreTest_artefacts\Release\LoopCoreTest.exe
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: LoopHost-Windows
+          path: build/LoopHost_artefacts/Release/LoopHost.exe
