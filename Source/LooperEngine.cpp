@@ -874,17 +874,13 @@ void LooperEngine::armOrStart (int i)
         return;
     }
 
-    // Pistas siguientes: arrancan en el primer compás que deje al menos
-    // "countIn" tiempos de cuenta.
+    // Pistas siguientes: arrancan en el próximo compás (la cuenta muestra los
+    // tiempos que faltan). Tocar Grabar en el último compás del loop hace que
+    // la pista arranque justo en el compás 1.
     const double beat = beatLength();
     const double bar = beat * masterBeatsPerBar;
     const double rel = (double) (globalSamples - gridOrigin);
-    if (countIn == 0 && rel >= 0)
-    {
-        startRecordingNow (i);
-        return;
-    }
-    const double k = std::ceil ((rel + countIn * beat) / bar - 1e-9);
+    const double k = std::ceil (rel / bar - 1e-9);
     int64_t target = gridOrigin + llround (k * bar);
 
     // Si el maestro todavía se está cerrando, no arrancar antes del cierre.
@@ -1110,7 +1106,8 @@ void LooperEngine::renderMetronome (int n)
     for (int i = 0; i < numTracks; ++i)
     {
         const auto a = armedStart[(size_t) i];
-        armedBeatsLeft[(size_t) i].store (a >= 0 ? (int) std::ceil ((double) (a - globalSamples - n) / beat - 1e-6) : -1);
+        // Tiempos que faltan, contando el actual: 4, 3, 2, 1
+        armedBeatsLeft[(size_t) i].store (a >= 0 ? jmax (1, (int) std::ceil ((double) (a - globalSamples - n) / beat - 1e-6)) : -1);
     }
 }
 

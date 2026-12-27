@@ -72,14 +72,14 @@ Barra **Metrónomo** (o tecla **C** para prenderlo):
 
 - **BPM** y **Tap** (o tecla **T**, tocando 3 o 4 veces al ritmo).
 - **Compás**: 2/4, 3/4, 4/4, 5/4, 6/8, 7/8, 12/8 (en 6/8 suenan las 6 corcheas).
-- **Cuenta**: cuántos tiempos de click suenan antes de grabar (sin cuenta, 1, 2, 3, 4 u 8).
+- **Cuenta**: cuántos tiempos de click suenan antes de grabar el primer loop (sin cuenta, 1, 2, 3, 4 u 8).
 - **Largo**: *Manual* (cerrás con el pedal) o 1, 2, 4, 8, 16 compases (se cierra solo, para tocar sin pisar nada).
 - **Click**: *Solo la cuenta*, *Cuenta y grabando* (también en los overdubs) o *Siempre*. El click va a la salida pero **no se graba** en los loops.
 
 Cómo funciona con el tempo prendido:
 
 1. **Primera pista**: das Grabar, la pista muestra "CUENTA 4, 3, 2, 1" y la grabación arranca exactamente en el 1. Al cerrar, el loop se ajusta a **compases enteros**: si cerrás un poco antes, sigue hasta el final del compás; si cerrás apenas después, recorta.
-2. **Las demás pistas** usan el mismo tempo: al dar Grabar, esperan la cuenta y arrancan en el **primer compás** que la deje completa. Así quedan siempre en tiempo con la primera y no se cruzan.
+2. **Las demás pistas** usan el mismo tempo: al dar Grabar arrancan en el **próximo compás**, y la pista muestra los tiempos que faltan. Para que una pista arranque en el compás 1 del loop, tocá Grabar durante el último compás. Así quedan siempre en tiempo con la primera y no se cruzan.
 3. Mientras haya loops grabados, el BPM y el compás quedan **fijos**. Si borrás todo, los podés cambiar.
 4. Un segundo toque durante la cuenta (o Parar) la cancela.
 

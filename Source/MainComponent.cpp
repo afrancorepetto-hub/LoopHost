@@ -305,7 +305,7 @@ void TrackComponent::refresh()
     const int armed = engine.getArmedBeatsLeft (index);
     if (armed >= 0)
     {
-        stateLabel.setText ("CUENTA  " + String (jmax (1, armed + 1)), dontSendNotification);
+        stateLabel.setText ("CUENTA  " + String (jmax (1, armed)), dontSendNotification);
         stateLabel.setColour (Label::backgroundColourId, Colour (0xffc9a227));
     }
     else
@@ -666,7 +666,7 @@ TempoComponent::TempoComponent (MainComponent& o, LooperEngine& e) : owner (o), 
 
     for (int i = 0; i < (int) std::size (countIns); ++i)
         countIn.addItem (countIns[i] == 0 ? String ("Sin cuenta") : String (countIns[i]) + (countIns[i] == 1 ? " tiempo" : " tiempos"), i + 1);
-    countIn.setTooltip ("Tiempos de click antes de que empiece a grabar");
+    countIn.setTooltip ("Tiempos de click antes de grabar el primer loop. Las demas pistas arrancan en el proximo compas.");
     countIn.onChange = [this] { engine.countInBeats.store (countIns[countIn.getSelectedId() - 1]); owner.refocus(); };
 
     for (int i = 0; i < (int) std::size (lengths); ++i)
