@@ -1,5 +1,12 @@
 # Cambios
 
+## 0.4.0 (2027-01-01)
+
+- **Hasta 16 pistas**: la app abre con 4 y se agregan o quitan con los botones **+** y **-** (de 1 a 16). Cuando no entran en la ventana se desplazan de costado, y la pista elegida se trae sola a la vista.
+- El proyecto guarda la cantidad de pistas. Los proyectos anteriores abren igual que antes, con sus 4 pistas.
+- Teclas 1 a 9 para elegir pista, y acciones de pedal "Seleccionar pista 5" a "16". Los pedales ya asignados no cambian.
+- La ventana de pedales ahora es una lista desplazable.
+
 ## 0.3.0 (2027-01-01)
 
 Primera versión publicada como Release.

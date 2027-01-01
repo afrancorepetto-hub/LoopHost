@@ -4,14 +4,14 @@ Documento técnico para entender el código y cambiarlo sin romper nada. El manu
 
 ## 1. Qué es
 
-Aplicación de escritorio en C++17 con [JUCE 8.0.10](https://juce.com): un looper de 4 pistas sincronizadas que carga plugins VST3 (instrumentos y efectos), con un rig de guitarra compartido, metrónomo con cuenta previa, control por pedal MIDI y proyectos guardables. Se usa en Windows (ASIO o WASAPI); también compila en Linux, que es donde se desarrolla y se corren los tests.
+Aplicación de escritorio en C++17 con [JUCE 8.0.10](https://juce.com): un looper de hasta 16 pistas sincronizadas que carga plugins VST3 (instrumentos y efectos), con un rig de guitarra compartido, metrónomo con cuenta previa, control por pedal MIDI y proyectos guardables. Se usa en Windows (ASIO o WASAPI); también compila en Linux, que es donde se desarrolla y se corren los tests.
 
 ## 2. Archivos
 
 | Archivo | Qué contiene |
 |---|---|
 | `Source/LoopTrack.h` | El looper puro: una pista con dos versiones (deshacer/rehacer), grabar, overdub, reproducir, compensación de latencia. **No** sabe nada de plugins, MIDI ni interfaz. |
-| `Source/LooperEngine.h/.cpp` | El motor: callback de audio, 4 pistas, rig global, host de plugins, MIDI (pedales y teclado), tempo/metrónomo, cuenta previa, proyectos y configuración. |
+| `Source/LooperEngine.h/.cpp` | El motor: callback de audio, pistas (1 a 16), rig global, host de plugins, MIDI (pedales y teclado), tempo/metrónomo, cuenta previa, proyectos y configuración. |
 | `Source/MainComponent.h/.cpp` | Interfaz: barra superior, rig global, barra de tempo, pistas, ventanas de plugins, diálogos (audio, pedales, escaneo) y manejo de proyectos. |
 | `Source/Main.cpp` | Arranque de la app, ventana principal, archivo de configuración, abrir un `.loophost` pasado por línea de comandos. |
 | `Tests/LoopCoreTest.cpp` | Tests de `LoopTrack` (sin audio real). |
@@ -34,6 +34,7 @@ Cómo se comunican:
 - **Comandos de pista**: el hilo de mensajes escribe un comando en `LoopTrack::pending` (atómico). El audio lo toma al principio del siguiente bloque. Si ya hay uno pendiente, la acción se encola en `deferred` y un `Timer` la reintenta cada 3 ms.
 - **Preparar antes de mandar**: operaciones caras (limpiar o copiar un buffer de 60 s) se hacen en el hilo de mensajes **sobre el slot inactivo** de la pista, que el audio no toca. Recién después se manda el comando que lo activa.
 - **Plugins**: se crean y preparan en el hilo de mensajes y se enchufan bajo un `SpinLock`. El audio usa `ScopedTryLock`: si el lock está ocupado ese bloque, se saltea el plugin (un bloque en silencio o sin efecto, inaudible) en vez de esperar.
+- **Cantidad de pistas** (`setNumTracks`): las 16 pistas existen siempre como objetos, pero solo las primeras `trackCount` se procesan y tienen buffers reservados. Al agregar, la memoria se reserva **antes** de habilitar la pista; al quitar, primero se apaga y **después** se liberan plugins y memoria. El cambio se hace con `layoutLock`, que el audio toma con `ScopedTryLock` durante todo el bloque. Con ese lock tomado no se reserva ni se libera nada.
 - **Parámetros simples** (volumen, mute, BPM, modo de entrada): `std::atomic`.
 - **Pedales**: el hilo MIDI no ejecuta la acción; la manda al hilo de mensajes con `MessageManager::callAsync`.
 - **Interfaz**: un `Timer` a 30 Hz lee atómicos (estado, progreso, cuenta, pulso) y redibuja.
@@ -47,7 +48,7 @@ Teclado MIDI ────────┴─> (pista seleccionada, modo MIDI) ─
                                                                                                  v
                                              LoopTrack: graba / overdub de la señal procesada
                                                                                                  v
-                          Mezcla = reproducción de los 4 loops + monitoreo en vivo + click ─> Master ─> Salida
+                          Mezcla = reproducción de los loops    + monitoreo en vivo + click ─> Master ─> Salida
 ```
 
 `LooperEngine::processChunk` hace, en orden:
@@ -58,7 +59,7 @@ Teclado MIDI ────────┴─> (pista seleccionada, modo MIDI) ─
 4. Actualiza el `AudioPlayHead` (tempo y posición para los plugins).
 5. Arma la entrada en vivo según el modo de la pista seleccionada.
 6. Procesa el rig global. Siempre se procesa, aunque la pista no lo use, para que las colas de delay/reverb se apaguen naturalmente.
-7. Para cada pista: instrumento o entrada → efectos de la pista → `LoopTrack::process` → mezcla.
+7. Para cada pista habilitada: instrumento o entrada → efectos de la pista → `LoopTrack::process` → mezcla.
 8. Metrónomo (directo a la salida, no se graba).
 9. Avanza el reloj.
 
@@ -92,7 +93,7 @@ Lo que llega por la entrada está atrasado respecto de lo que escuchaste. Al esc
 Al cerrar, la pista sigue escribiendo una "cola" de esa misma cantidad de muestras para completar el final.
 
 ### Capacidad
-60 s por pista (`maxLoopSeconds`), reservados al arrancar el audio. Memoria: 60 s × 48 kHz × 2 canales × 4 bytes × 2 slots × 4 pistas ≈ 184 MB.
+60 s por pista (`maxLoopSeconds`), reservados al arrancar el audio o al agregar la pista. Memoria: 60 s × 48 kHz × 2 canales × 4 bytes × 2 slots ≈ 46 MB por pista (4 pistas ≈ 184 MB, 16 ≈ 740 MB). Las pistas que no están en uso no reservan nada.
 
 ## 6. Tempo, cuenta previa y cierres
 
@@ -141,12 +142,13 @@ Todo en el hilo de audio, dentro de `LooperEngine` (el `LoopTrack` solo recibe `
     <SLOT index="-1">...instrumento...</SLOT>
     <SLOT index="0">...efecto 1...</SLOT>
   </TRACK>
-  ... 4 pistas
+  ... un TRACK por pista (1 a 16)
 </LoopHostProject>
 ```
 
 - `STATE` es el estado completo del plugin (`getStateInformation`) en base64.
 - Si un plugin no está donde dice el proyecto, se busca en la lista escaneada por id + nombre + formato.
+- La cantidad de pistas es la cantidad de `TRACK`; no hay un atributo aparte. Por eso los proyectos viejos abren con 4, y una versión vieja abre uno nuevo con sus primeras 4.
 - Abrir un proyecto borra los loops grabados.
 - "Cambios sin guardar" se detecta comparando el XML actual con el último guardado (sin el atributo `selected`).
 - Formato versión 1 (`LoopHostTracks`, sin rig global ni tempo) se sigue abriendo.
@@ -162,7 +164,7 @@ Todo en el hilo de audio, dentro de `LooperEngine` (el `LoopTrack` solo recibe `
 
 Tests:
 - `LoopCoreTest`: sincronía, overdub, deshacer/rehacer, redondeo de ciclos, compensación de latencia, largo forzado.
-- `EngineTest <carpeta de build>`: sinte por MIDI, efectos, grabación, pedales y MIDI learn, rig global (orden, bypass), MIDI a efectos, proyectos, metrónomo (cuenta 4-3-2-1, arranque exacto, cierre a compás, pista que arranca en el compás 1, largo fijo).
+- `EngineTest <carpeta de build>`: sinte por MIDI, efectos, grabación, pedales y MIDI learn, rig global (orden, bypass), MIDI a efectos, proyectos, metrónomo (cuenta 4-3-2-1, arranque exacto, cierre a compás, pista que arranca en el compás 1, largo fijo), hasta 16 pistas (grabarlas todas, agregar y quitar con loops sonando y con el audio en otro hilo, proyectos viejos).
 
 Opciones de CMake: `JUCE_DIR` (JUCE local en vez de descargarlo), `ASIO_SDK_DIR`, `LOOPHOST_NO_LTO`, `LOOPHOST_TESTS`, `LOOPHOST_ENGINE_TESTS`.
 
@@ -174,6 +176,7 @@ Opciones de CMake: `JUCE_DIR` (JUCE local en vez de descargarlo), `ASIO_SDK_DIR`
 - **Cambios de parámetros VST3** desde el host llegan al plugin recién en el próximo bloque de audio: un test que guarda el estado sin procesar un bloque guarda el valor viejo.
 - **Cuenta previa**: el número de la pista es "tiempos que faltan contando el actual" (4, 3, 2, 1); no sumarle 1.
 - **Pistas siguientes con tempo**: arrancan en el próximo compás; exigirles la cuenta completa hacía saltar un compás.
+- **`Viewport` y las flechas**: un `Viewport` de JUCE toma el foco y se queda con las flechas del teclado; `tracksView` lo tiene desactivado para que sigan cambiando de pista.
 - **Ruta de configuración en Linux**: JUCE usa `~/<carpeta>` por defecto; se fuerza `~/.config/LoopHost`.
 
 ## 12. Cómo agregar cosas

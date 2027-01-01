@@ -92,16 +92,19 @@ public:
                 update();
             };
             r->clear.onClick = [this, i] { engine.setBinding ((Action) i, {}); update(); };
-            addAndMakeVisible (r->name);
-            addAndMakeVisible (r->binding);
-            addAndMakeVisible (r->learn);
-            addAndMakeVisible (r->clear);
+            content.addAndMakeVisible (r->name);
+            content.addAndMakeVisible (r->binding);
+            content.addAndMakeVisible (r->learn);
+            content.addAndMakeVisible (r->clear);
         }
+        viewport.setViewedComponent (&content, false);
+        viewport.setScrollBarsShown (true, false);
+        addAndMakeVisible (viewport);
 
         engine.onLearned = [this] { update(); };
         engine.onMidiActivity = [this] (String s) { lastMidi.setText ("Ultimo MIDI recibido: " + s, dontSendNotification); };
         update();
-        setSize (620, 130 + (int) Action::NumActions * 30);
+        setSize (620, 560);
     }
 
     ~PedalMapComponent() override
@@ -129,9 +132,12 @@ public:
         lastMidi.setBounds (b.removeFromTop (24));
         toggleMode.setBounds (b.removeFromTop (26));
         b.removeFromTop (8);
+        viewport.setBounds (b);
+        content.setSize (b.getWidth() - viewport.getScrollBarThickness() - 4, rows.size() * 30);
+        auto list = content.getLocalBounds();
         for (auto* r : rows)
         {
-            auto row = b.removeFromTop (30).reduced (0, 2);
+            auto row = list.removeFromTop (30).reduced (0, 2);
             r->name.setBounds (row.removeFromLeft (250));
             r->clear.setBounds (row.removeFromRight (34));
             row.removeFromRight (4);
@@ -150,6 +156,8 @@ private:
     LooperEngine& engine;
     Label info, lastMidi;
     ToggleButton toggleMode;
+    Viewport viewport;
+    Component content;
     OwnedArray<Row> rows;
 };
 
@@ -391,27 +399,27 @@ void TrackComponent::resized()
     stateLabel.setBounds (b.removeFromTop (26));
     b.removeFromTop (6);
     progressArea = b.removeFromTop (12);
-    b.removeFromTop (10);
+    b.removeFromTop (6);
     inputBox.setBounds (b.removeFromTop (28));
     b.removeFromTop (2);
     useRigButton.setBounds (b.removeFromTop (26));
     b.removeFromTop (4);
     instrumentButton.setBounds (b.removeFromTop (30));
-    b.removeFromTop (22);
+    b.removeFromTop (20);
     for (auto& f : fxButtons)
     {
         f.setBounds (b.removeFromTop (28));
         b.removeFromTop (4);
     }
-    b.removeFromTop (8);
-    auto row = b.removeFromTop (44);
+    b.removeFromTop (4);
+    auto row = b.removeFromTop (40);
     recButton.setBounds (row.removeFromLeft (row.getWidth() / 2).withTrimmedRight (3));
     stopButton.setBounds (row.withTrimmedLeft (3));
     b.removeFromTop (6);
     row = b.removeFromTop (30);
     undoButton.setBounds (row.removeFromLeft (row.getWidth() / 2).withTrimmedRight (3));
     clearButton.setBounds (row.withTrimmedLeft (3));
-    b.removeFromTop (22);
+    b.removeFromTop (18);
     row = b.removeFromTop (26);
     muteButton.setBounds (row.removeFromRight (70));
     volume.setBounds (row);
@@ -817,7 +825,7 @@ MainComponent::MainComponent (LooperEngine& e, PropertiesFile& p) : engine (e), 
     clockLabel.setColour (Label::textColourId, Colours_::dim);
     addAndMakeVisible (clockLabel);
 
-    helpLabel.setText ("Espacio grabar/overdub   |   S parar   |   Z deshacer   |   Supr borrar   |   1-4 / flechas pista   |   "
+    helpLabel.setText ("Espacio grabar/overdub   |   S parar   |   Z deshacer   |   Supr borrar   |   1-9 / flechas pista   |   "
                        "A parar todo   |   M mute   |   T tap   |   C metronomo   |   Ctrl+S guardar",
                        dontSendNotification);
     helpLabel.setColour (Label::textColourId, Colours_::dim);
@@ -829,8 +837,26 @@ MainComponent::MainComponent (LooperEngine& e, PropertiesFile& p) : engine (e), 
     tempo = std::make_unique<TempoComponent> (*this, engine);
     addAndMakeVisible (*tempo);
 
-    for (int i = 0; i < LooperEngine::numTracks; ++i)
-        addAndMakeVisible (trackComps.add (new TrackComponent (*this, engine, i)));
+    tracksView.setViewedComponent (&tracksContent, false);
+    tracksView.setScrollBarsShown (false, true, false, true);
+    tracksView.setScrollBarThickness (12);
+    tracksView.setWantsKeyboardFocus (false);   // si no, se queda con las flechas
+    addAndMakeVisible (tracksView);
+
+    addTrackButton.setTooltip ("Agregar una pista (hasta " + String (LooperEngine::maxTracks) + ")");
+    addTrackButton.onClick = [this] { addTrack(); };
+    removeTrackButton.setTooltip ("Quitar la ultima pista");
+    removeTrackButton.onClick = [this] { removeLastTrack(); };
+    for (auto* b : { &addTrackButton, &removeTrackButton })
+    {
+        b->setWantsKeyboardFocus (false);
+        addAndMakeVisible (*b);
+    }
+    trackCountLabel.setJustificationType (Justification::centred);
+    trackCountLabel.setFont (FontOptions (13.0f));
+    trackCountLabel.setColour (Label::textColourId, Colours_::dim);
+    addAndMakeVisible (trackCountLabel);
+    syncTracks();
 
     // Proyecto actual y recientes
     recentProjects.setMaxNumberOfItems (12);
@@ -880,6 +906,7 @@ void MainComponent::changeListenerCallback (ChangeBroadcaster* source)
         }
         return;
     }
+    syncTracks();
     rig->refresh();
     tempo->refresh();
     for (auto* t : trackComps)
@@ -890,6 +917,7 @@ void MainComponent::changeListenerCallback (ChangeBroadcaster* source)
 
 void MainComponent::timerCallback()
 {
+    syncTracks();
     for (auto* t : trackComps)
         t->refresh();
     rig->refresh();
@@ -966,9 +994,104 @@ void MainComponent::resized()
     helpLabel.setBounds (b.removeFromBottom (22));
     b.removeFromBottom (4);
 
-    const int w = b.getWidth() / LooperEngine::numTracks;
-    for (auto* t : trackComps)
-        t->setBounds (b.removeFromLeft (w).reduced (4, 0));
+    auto side = b.removeFromRight (40);
+    addTrackButton.setBounds (side.removeFromTop (36));
+    trackCountLabel.setBounds (side.removeFromTop (26));
+    removeTrackButton.setBounds (side.removeFromTop (36));
+    b.removeFromRight (4);
+    tracksView.setBounds (b);
+    layoutTracks();
+}
+
+//==============================================================================
+// Pistas
+void MainComponent::layoutTracks()
+{
+    // Se reparten el ancho; cuando ya no entran, quedan en el mínimo y aparece
+    // la barra para desplazarse.
+    constexpr int minWidth = 210;
+    const int n = jmax (1, trackComps.size());
+    const int w = jmax (minWidth, tracksView.getWidth() / n);
+    const bool scrolls = w * n > tracksView.getWidth();
+    const int h = tracksView.getHeight() - (scrolls ? tracksView.getScrollBarThickness() + 2 : 0);
+
+    tracksContent.setSize (w * n, h);
+    for (int i = 0; i < trackComps.size(); ++i)
+        trackComps[i]->setBounds (Rectangle<int> (i * w, 0, w, h).reduced (4, 0));
+    shownTrack = -1;
+}
+
+void MainComponent::syncTracks()
+{
+    const int n = engine.getNumTracks();
+    if (trackComps.size() != n)
+    {
+        while (trackComps.size() > n)
+            trackComps.removeLast();
+        while (trackComps.size() < n)
+            tracksContent.addAndMakeVisible (trackComps.add (new TrackComponent (*this, engine, trackComps.size())));
+
+        trackCountLabel.setText (String (n) + "/" + String (LooperEngine::maxTracks), dontSendNotification);
+        addTrackButton.setEnabled (n < LooperEngine::maxTracks);
+        removeTrackButton.setEnabled (n > 1);
+        layoutTracks();
+    }
+
+    // Traer a la vista la pista elegida (con el pedal, por ejemplo), pero solo
+    // cuando cambia, para no pelear con quien esté moviendo la barra.
+    const int sel = engine.getSelectedTrack();
+    if (sel != shownTrack && isPositiveAndBelow (sel, trackComps.size()) && tracksView.getWidth() > 0)
+    {
+        shownTrack = sel;
+        const int w = tracksContent.getWidth() / n;
+        const int x = tracksView.getViewPositionX();
+        tracksView.setViewPosition (jlimit (jmin (sel * w, (sel + 1) * w - tracksView.getWidth()), sel * w, x), 0);
+    }
+}
+
+void MainComponent::addTrack()
+{
+    if (! engine.setNumTracks (engine.getNumTracks() + 1))
+        AlertWindow::showMessageBoxAsync (MessageBoxIconType::WarningIcon, "No se pudo agregar la pista",
+                                          "No alcanza la memoria de la PC para otra pista.");
+    syncTracks();
+    tracksView.setViewPosition (tracksContent.getWidth(), 0);   // mostrar la nueva
+    refocus();
+}
+
+void MainComponent::removeLastTrack()
+{
+    const int last = engine.getNumTracks() - 1;
+    if (last < 1)
+        return;
+
+    SafePointer<MainComponent> safe (this);
+    auto remove = [safe, last]
+    {
+        // Mientras estaba la pregunta pudo cambiar la cantidad (otro proyecto).
+        if (safe == nullptr || safe->engine.getNumTracks() != last + 1)
+            return;
+        for (int s = LooperEngine::instrumentSlot; s < LooperEngine::numFxSlots; ++s)
+            safe->closePluginEditor (last, s);
+        safe->engine.setNumTracks (last);
+        safe->syncTracks();
+        safe->refocus();
+    };
+
+    if (! engine.isTrackInUse (last))
+    {
+        remove();
+        return;
+    }
+
+    AlertWindow::showAsync (MessageBoxOptions()
+                                .withIconType (MessageBoxIconType::QuestionIcon)
+                                .withTitle ("Quitar pista " + String (last + 1))
+                                .withMessage ("La pista " + String (last + 1) + " tiene un loop o plugins cargados. Si la quitas, se pierden.")
+                                .withButton ("Quitar")
+                                .withButton ("Cancelar")
+                                .withAssociatedComponent (this),
+                            [remove] (int r) { if (r == 1) remove(); });
 }
 
 bool MainComponent::keyPressed (const KeyPress& key)
@@ -992,7 +1115,7 @@ bool MainComponent::keyPressed (const KeyPress& key)
     else if (code == KeyPress::deleteKey || code == KeyPress::backspaceKey) engine.triggerAction (Action::Clear);
     else if (code == KeyPress::rightKey)                                    engine.triggerAction (Action::NextTrack);
     else if (code == KeyPress::leftKey)                                     engine.triggerAction (Action::PrevTrack);
-    else if (c >= '1' && c <= '4')                                          engine.triggerAction ((Action) ((int) Action::Track1 + (c - '1')));
+    else if (c >= '1' && c <= '9')                                          engine.triggerAction (actionForTrack (c - '1'));
     else if (c == 'a' || c == 'A')                                          engine.triggerAction (Action::StopAll);
     else if (c == 'm' || c == 'M')                                          engine.triggerAction (Action::MuteSelected);
     else if (c == 't' || c == 'T')                                          engine.triggerAction (Action::TapTempo);

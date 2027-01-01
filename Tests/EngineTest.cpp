@@ -1,7 +1,10 @@
 #include "LooperEngine.h"
 // Test de integracion: el motor real con dos plugins VST3 de prueba
 // (TestSine: sinte; TestGain: ganancia que responde a CC7).
+#include <atomic>
+#include <chrono>
 #include <cstdio>
+#include <thread>
 #include <vector>
 using namespace juce;
 static int fails = 0;
@@ -346,6 +349,165 @@ int main (int argc, char** argv)
         LooperEngine e3; e3.prepareOffline (48000, 256);
         e3.restoreStateXml (*x);
         CHECK (e3.tempoEnabled.load() && std::abs (e3.bpm.load() - 100.0) < 1e-9 && e3.fixedBars.load() == 1 && e3.countInBeats.load() == 2);
+    }
+
+    // ===== Hasta 16 pistas =====
+    {
+        LooperEngine e;
+        e.prepareOffline (48000, 256);
+        e.masterVolume = 1.0f;
+        Runner r { e };
+        String err;
+
+        // Arranca con 4 y solo esas ocupan memoria
+        CHECK (e.getNumTracks() == 4);
+        CHECK (e.getLoop (3).getCapacity() == 60 * 48000);
+        CHECK (e.getLoop (4).getCapacity() == 0);
+        e.triggerAction (Action::Track5); r.run (1);
+        CHECK (e.getSelectedTrack() == 0);            // la 5 no existe: no hace nada
+        CHECK (! e.loadPlugin (4, 0, gain, err));
+
+        // Loop maestro en la 1, y se suman pistas mientras suena
+        e.triggerAction (Action::RecPlay); r.run (1);
+        r.run (40, 0.1f);
+        e.triggerAction (Action::RecPlay); r.run (1);
+        const auto M = e.getLoop (0).getLength();
+        CHECK (M > 0);
+        CHECK (e.setNumTracks (16));
+        CHECK (e.setNumTracks (99) && e.getNumTracks() == 16);
+        r.run (1);
+        CHECK (e.getLoop (0).state.load() == LoopState::Playing);
+        CHECK (e.getLoop (0).getLength() == M);
+
+        // Los pedales siguen numerados igual y los nuevos van al final
+        CHECK ((int) Action::Track4 == 9 && (int) Action::TapTempo == 13 && (int) Action::Track5 == 14);
+        for (int t = 0; t < 16; ++t)
+        {
+            CHECK (trackForAction (actionForTrack (t)) == t);
+            CHECK (getActionName (actionForTrack (t)) == "Seleccionar pista " + String (t + 1));
+        }
+        CHECK (trackForAction (Action::StopAll) == -1);
+
+        // Grabar las 16 a la vez: quedan alineadas y suenan sumadas
+        e.setVolume (0, 1.0f);
+        for (int t = 1; t < 16; ++t)
+        {
+            e.setVolume (t, 1.0f);
+            e.triggerAction (actionForTrack (t)); r.run (1);
+            CHECK (e.getSelectedTrack() == t);
+            e.triggerAction (Action::RecPlay); r.run (1, 0.02f);
+            r.run (50, 0.02f);
+            e.triggerAction (Action::RecPlay); r.run (1, 0.02f);
+            int guard = 0;
+            while (e.getLoop (t).state.load() != LoopState::Playing && guard++ < 200) r.run (1, 0.02f);
+            CHECK (e.getLoop (t).getLength() > 0 && e.getLoop (t).getLength() % M == 0);
+        }
+        float p = r.run (100);
+        std::printf ("16 pistas sonando: %.3f\n", p);
+        CHECK (std::abs (p - (0.1f + 15 * 0.02f)) < 0.005f);
+
+        // Siguiente / anterior dan la vuelta en la 16
+        e.triggerAction (Action::NextTrack); r.run (1);
+        CHECK (e.getSelectedTrack() == 0);
+        e.triggerAction (Action::PrevTrack); r.run (1);
+        CHECK (e.getSelectedTrack() == 15);
+
+        // El proyecto guarda la cantidad de pistas
+        CHECK (e.loadPlugin (11, 1, gain, err));
+        e.setVolume (15, 0.3f);
+        auto x = e.createStateXml();
+        LooperEngine e2;
+        e2.restoreStateXml (*x);                      // como al abrir la app: antes del audio
+        CHECK (e2.getNumTracks() == 16 && e2.getSelectedTrack() == 15);
+        CHECK (e2.getPluginName (11, 1) == "TestGain");
+        CHECK (std::abs (e2.getVolume (15) - 0.3f) < 0.001f);
+        CHECK (e2.getLoop (15).getCapacity() == 0);
+        e2.prepareOffline (44100, 256);
+        CHECK (e2.getLoop (15).getCapacity() == 60 * 44100);
+
+        // Quitar pistas: se van con su loop, sus plugins y su memoria
+        CHECK (e.isTrackInUse (15));
+        CHECK (e.setNumTracks (2)); r.run (1);
+        CHECK (e.getSelectedTrack() == 1);
+        CHECK (e.getLoop (15).getCapacity() == 0 && e.getLoop (2).getCapacity() == 0);
+        CHECK (e.getPlugin (11, 1) == nullptr);
+        p = r.run (100);
+        CHECK (std::abs (p - 0.12f) < 0.005f);        // las que quedan siguen sonando
+
+        // Si se vuelven a agregar, estan vacias y con los valores por defecto
+        CHECK (e.setNumTracks (16)); r.run (1);
+        CHECK (! e.isTrackInUse (11) && ! e.isTrackInUse (15));
+        CHECK (std::abs (e.getVolume (15) - 0.8f) < 0.001f);
+
+        // Quitar la pista que esta grabando el loop maestro libera el reloj
+        e.clearAllLoops(); r.run (2);
+        e.triggerAction (Action::Track16); r.run (1);
+        e.triggerAction (Action::RecPlay); r.run (3);
+        CHECK (e.getLoop (15).isRecordingMaster());
+        CHECK (e.setNumTracks (4)); r.run (2);
+        CHECK (! e.anyLoopRecorded() && e.getMasterSeconds() == 0.0);
+        e.triggerAction (Action::RecPlay); r.run (30);
+        CHECK (e.getLoop (3).isRecordingMaster());
+        e.triggerAction (Action::RecPlay); r.run (1);
+        CHECK (e.getLoop (3).state.load() == LoopState::Playing);
+        e.clearAllLoops(); r.run (2);
+
+        // Lo mismo con la que esta en la cuenta previa
+        e.tempoEnabled = true;
+        e.triggerAction (Action::RecPlay); r.run (1);
+        CHECK (e.getArmedBeatsLeft (3) >= 0);
+        CHECK (e.setNumTracks (3)); r.run (1);
+        CHECK (! e.isTempoLocked());
+
+        // Proyectos de antes: con 4 pistas, y los de version 1
+        e.setNumTracks (16);
+        auto old = parseXML (R"(<LoopHostProject version="2" selected="3" master="0.8">
+            <TRACK volume="0.1"/><TRACK volume="0.2"/><TRACK volume="0.3"/><TRACK input="1" volume="0.4"/></LoopHostProject>)");
+        File pf (File::getSpecialLocation (File::tempDirectory).getChildFile ("loophost-viejo.loophost"));
+        StringArray failed;
+        for (auto* tag : { "LoopHostProject", "LoopHostTracks" })
+        {
+            old->setTagName (tag);
+            CHECK (old->writeTo (pf));
+            CHECK (e.loadProject (pf, err, failed) && failed.isEmpty());
+            CHECK (e.getNumTracks() == 4 && e.getSelectedTrack() == 3);
+            CHECK (std::abs (e.getVolume (3) - 0.4f) < 0.001f && e.getInputMode (3) == LooperEngine::In2);
+        }
+    }
+
+    // ===== Agregar y quitar pistas con el audio corriendo en otro hilo =====
+    {
+        LooperEngine e;
+        e.prepareOffline (48000, 256);
+        std::atomic<bool> stop { false };
+        std::atomic<int> blocks { 0 };
+        std::thread audio ([&]
+        {
+            AudioBuffer<float> in (2, 256), out (2, 256);
+            for (int c = 0; c < 2; ++c) for (int i = 0; i < 256; ++i) in.setSample (c, i, 0.1f);
+            while (! stop.load())
+            {
+                e.audioDeviceIOCallbackWithContext (in.getArrayOfReadPointers(), 2, out.getArrayOfWritePointers(), 2, 256, {});
+                ++blocks;
+                std::this_thread::sleep_for (std::chrono::microseconds (50));
+            }
+        });
+        String err;
+        for (int round = 0; round < 40; ++round)
+        {
+            e.setNumTracks (4 + round % 4);
+            const int last = e.getNumTracks() - 1;
+            e.triggerAction (actionForTrack (last));
+            if (round % 5 == 0) e.loadPlugin (last, 0, gain, err);
+            e.triggerAction (Action::RecPlay);
+            MessageManager::getInstance()->runDispatchLoopUntil (10);
+            e.setNumTracks (last);
+            CHECK (e.getNumTracks() == last && e.getSelectedTrack() < last);
+        }
+        stop = true;
+        audio.join();
+        std::printf ("pistas con audio corriendo: %d bloques\n", blocks.load());
+        CHECK (blocks.load() > 100);
     }
     std::printf (fails == 0 ? "OK: test del motor con plugins VST3 paso\n" : "HAY FALLAS\n");
     return fails ? 1 : 0;

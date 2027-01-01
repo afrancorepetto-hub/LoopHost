@@ -120,6 +120,8 @@ public:
     bool keyPressed (const juce::KeyPress&) override;
     void parentHierarchyChanged() override { updateTitle(); }
 
+    void addTrack();
+    void removeLastTrack();               // pregunta si tiene algo
     void openPluginEditor (int track, int slot);
     void closePluginEditor (int track, int slot);
     void closeAllPluginWindows();
@@ -143,6 +145,8 @@ private:
     void writeProject (const juce::File& f);
     void confirmDiscard (std::function<void()> then);
     juce::String snapshot();
+    void syncTracks();                    // que haya un panel por pista del motor
+    void layoutTracks();
     void markSaved();
     void updateTitle();
     juce::File projectsFolder() const;
@@ -158,7 +162,12 @@ private:
 
     std::unique_ptr<GlobalRigComponent> rig;
     std::unique_ptr<TempoComponent> tempo;
+    juce::Viewport tracksView;             // con muchas pistas, se desplaza de costado
+    juce::Component tracksContent;
     juce::OwnedArray<TrackComponent> trackComps;
+    juce::TextButton addTrackButton { "+" }, removeTrackButton { "-" };
+    juce::Label trackCountLabel;
+    int shownTrack = -1;                   // última pista que se trajo a la vista
     std::map<juce::AudioPluginInstance*, std::unique_ptr<PluginWindow>> pluginWindows;
 
     juce::File currentProject;

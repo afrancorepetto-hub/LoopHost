@@ -23,10 +23,17 @@ enum class Action : int
     MuteSelected,
     ToggleMetronome,
     TapTempo,
+    // Van al final y no junto a Track4: los pedales se guardan por número.
+    Track5, Track6, Track7, Track8, Track9, Track10,
+    Track11, Track12, Track13, Track14, Track15, Track16,
     NumActions
 };
 
 juce::String getActionName (Action a);
+
+// "Seleccionar pista N" <-> número de pista (0..15). -1 si la acción es otra.
+int trackForAction (Action a);
+Action actionForTrack (int track);
 
 // Asignación MIDI de un pedal, empaquetada en un int para leerla sin locks.
 struct MidiBinding
@@ -41,7 +48,7 @@ struct MidiBinding
 
 //==============================================================================
 // Ubicación de un plugin:
-//   track = 0..3, slot = -1 (instrumento) o 0..3 (efectos de la pista)
+//   track = 0..15, slot = -1 (instrumento) o 0..3 (efectos de la pista)
 //   track = globalRig, slot = 0..N-1 (rig de guitarra compartido)
 class LooperEngine : public juce::AudioIODeviceCallback,
                      public juce::MidiInputCallback,
@@ -49,7 +56,8 @@ class LooperEngine : public juce::AudioIODeviceCallback,
                      private juce::Timer
 {
 public:
-    static constexpr int numTracks = 4;
+    static constexpr int maxTracks = 16;
+    static constexpr int defaultTracks = 4;
     static constexpr int numFxSlots = 4;
     static constexpr int instrumentSlot = -1;
     static constexpr int globalRig = -1;
@@ -74,6 +82,11 @@ public:
     void triggerAction (Action a);
     void selectTrack (int t);
     int getSelectedTrack() const { return selected.load(); }
+
+    // Cantidad de pistas (1..maxTracks). Se agregan y se quitan al final.
+    int getNumTracks() const { return trackCount.load(); }
+    bool setNumTracks (int n);             // false si no alcanza la memoria
+    bool isTrackInUse (int track) const;   // tiene un loop, una cuenta en curso o plugins
 
     // Plugins. En el rig global, slot == getGlobalSize() agrega al final.
     bool loadPlugin (int track, int slot, const juce::PluginDescription& desc, juce::String& error);
@@ -183,6 +196,9 @@ private:
         juce::Optional<PositionInfo> getPosition() const override { return info; }
     };
 
+    void allocateLoop (int i);
+    void dropTrack (int i);
+    static void resetTrack (Track& t);
     void prepareInternal (double sr, int block, int inLat, int outLat);
     void handleTrackCommand (int i, int cmd);
     void armOrStart (int i);
@@ -213,7 +229,11 @@ private:
     void restoreSlot (int track, int slot, const juce::XmlElement& sx, juce::StringArray* failed);
     void writeSlot (juce::XmlElement& parent, PluginSlot& s, int index);
 
-    std::array<Track, numTracks> tracks;
+    // Las pistas de trackCount en adelante están apagadas: vacías, sin plugins
+    // y sin buffers de loop reservados. El audio no las procesa.
+    std::array<Track, maxTracks> tracks;
+    std::atomic<int> trackCount { defaultTracks };
+    juce::SpinLock layoutLock;   // cambia trackCount; el audio lo toma durante todo el bloque
     std::vector<std::unique_ptr<PluginSlot>> globalChain;
     juce::SpinLock globalLock;
     LoopClock clock;
@@ -232,10 +252,10 @@ private:
     int64_t gridOrigin = 0;          // muestra global donde empieza el compás 1 del loop
     bool gridValid = false;
     int masterBars = 0, masterBeatsPerBar = 4;
-    std::array<int64_t, numTracks> armedStart {}, finishAt {}, autoFinishAt {};
-    std::array<int64_t, numTracks> pendingForced {};
-    std::array<bool, numTracks> finishThenStop {}, finishIsMaster {};
-    std::array<int, numTracks> pendingMasterBars {};
+    std::array<int64_t, maxTracks> armedStart {}, finishAt {}, autoFinishAt {};
+    std::array<int64_t, maxTracks> pendingForced {};
+    std::array<bool, maxTracks> finishThenStop {}, finishIsMaster {};
+    std::array<int, maxTracks> pendingMasterBars {};
     int64_t lastBeatIndex = 0;
     bool lastBeatValid = false;
     int clickRemaining = 0;
@@ -243,8 +263,8 @@ private:
     float clickGain = 0.0f;
     LoopPlayHead playHead;
 
-    std::array<std::atomic<int>, numTracks> armedBeatsLeft {};
-    std::array<std::atomic<bool>, numTracks> closing {};
+    std::array<std::atomic<int>, maxTracks> armedBeatsLeft {};
+    std::array<std::atomic<bool>, maxTracks> closing {};
     std::atomic<int> uiBeat { -1 }, uiBar { -1 }, uiLoopBars { 0 };
     std::deque<double> taps;
 
