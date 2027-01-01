@@ -1,10 +1,10 @@
 # LoopHost
 
-Looper de 4 pistas para Windows que carga plugins **VST3**: guitarra por la placa (con efectos VST en cada pista) e instrumentos VST tocados por MIDI. Se controla con pedales MIDI (M-Vave Chocolate u otro) y con el teclado de la PC.
+Looper de hasta 16 pistas para Windows que carga plugins **VST3**: guitarra por la placa (con efectos VST en cada pista) e instrumentos VST tocados por MIDI. Se controla con pedales MIDI (M-Vave Chocolate u otro) y con el teclado de la PC.
 
 ## Qué hace
 
-- **4 pistas sincronizadas.** El primer loop que grabás define el largo (loop maestro). Las demás pistas se alinean solas y pueden durar 1, 2, 3... veces ese largo.
+- **De 1 a 16 pistas sincronizadas** (abre con 4). El primer loop que grabás define el largo (loop maestro). Las demás pistas se alinean solas y pueden durar 1, 2, 3... veces ese largo.
 - **Rig global de guitarra**: una cadena de efectos compartida (hasta 32 plugins) que va antes de todas las pistas de guitarra. Se agregan, reordenan, bypassean y cambian desde la barra "Rig global".
 - Por pista: **una fuente** (entrada 1, entrada 2, entradas 1+2 estéreo, o un instrumento VST por MIDI), la opción **"Usar rig global"** y **4 ranuras de efectos propias** después del rig (por ejemplo, un reverb distinto para la pista del solo).
 - **MIDI a efectos**: el MIDI que no está asignado al looper llega a los efectos (rig global y efectos de la pista seleccionada), para cambiar presets o prender un overdrive desde la Chocolate con el MIDI learn del propio plugin.
@@ -66,7 +66,17 @@ Teclado MIDI -> [Instrumento VST de la pista] -> [Efectos de la pista 1..4] -> L
 
 Ejemplo de rig: overdrive -> TONE3000 (NAM + IR) -> chorus -> delay -> reverb. Si una pista no lleva "Usar rig global", la guitarra entra directa a sus efectos propios.
 
-El rig global procesa una sola vez (no una copia por pista), así que un rig pesado no se multiplica por 4.
+El rig global procesa una sola vez (no una copia por pista), así que un rig pesado no se multiplica por la cantidad de pistas.
+
+## Agregar y quitar pistas
+
+A la derecha de las pistas están los botones **+** y **-**, con la cantidad actual en el medio (por ejemplo, 6/16).
+
+- **+** agrega una pista vacía al final, hasta 16. Se puede hacer con los loops sonando.
+- **-** quita la **última** pista. Si tiene un loop o plugins, pregunta antes, porque se pierden.
+- Cuando las pistas no entran en la ventana, aparece una barra para moverse de costado. Al elegir una pista con el pedal o el teclado, se trae sola a la vista.
+- La cantidad se guarda en el proyecto. Los proyectos hechos con versiones anteriores abren con sus 4 pistas.
+- Cada pista ocupa unos 46 MB de memoria a 48 kHz: 4 pistas son unos 184 MB y 16 unos 740 MB (el doble a 96 kHz).
 
 ## Metrónomo y cuenta previa
 
@@ -110,7 +120,7 @@ La **pista seleccionada** (borde azul) es la que recibe la guitarra y el MIDI, y
 | S | Parar / reanudar pista |
 | Z | Deshacer / rehacer |
 | Supr o Retroceso | Borrar pista |
-| 1 a 4 | Elegir pista |
+| 1 a 9 | Elegir pista (de la 10 a la 16: flechas, mouse o pedal) |
 | ← → | Pista anterior / siguiente |
 | A | Parar / reanudar todo |
 | M | Mute de la pista seleccionada |
@@ -133,7 +143,7 @@ Si borrás todas las pistas, el loop maestro se reinicia y el próximo que grabe
 ## Límites de esta versión
 
 - Solo VST3 (JUCE 8 ya no carga VST2).
-- Máximo 60 s por pista; un nivel de deshacer.
+- Máximo 16 pistas y 60 s por pista; un nivel de deshacer.
 - 4 efectos propios por pista (el rig global no tiene ese límite).
 - Los plugins corren dentro del mismo proceso: si un plugin se cuelga, se cierra LoopHost.
 

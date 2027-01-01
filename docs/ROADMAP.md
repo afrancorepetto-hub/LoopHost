@@ -11,7 +11,8 @@ Lista viva: se marca lo que se hace y se suma lo que aparezca al tocar.
 
 - [ ] Guardar los loops grabados en el proyecto (WAV por pista) y exportar la mezcla.
 - [ ] Varios niveles de deshacer.
-- [ ] Más de 4 pistas, o pistas configurables.
+- [x] Más de 4 pistas, configurables de 1 a 16 (0.4.0).
+- [ ] Quitar una pista del medio (hoy se quita siempre la última).
 - [ ] Más de 4 efectos por pista.
 - [ ] Reordenar arrastrando en el rig global (hoy: menú "mover izquierda/derecha").
 - [ ] Sonido de click configurable (otra frecuencia, o un sample).

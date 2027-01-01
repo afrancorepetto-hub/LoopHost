@@ -1,6 +1,6 @@
 # LoopHost: guía para trabajar en este repo
 
-Looper de 4 pistas con host VST3, en C++17 / JUCE 8.0.10, para Windows. El dueño es Antonio (guitarrista, IT de infraestructura, no programador C++): explicarle en español rioplatense, sin jerga innecesaria, y darle el `.exe` listo para probar.
+Looper de hasta 16 pistas (abre con 4) con host VST3, en C++17 / JUCE 8.0.10, para Windows. El dueño es Antonio (guitarrista, IT de infraestructura, no programador C++): explicarle en español rioplatense, sin jerga innecesaria, y darle el `.exe` listo para probar.
 
 Leer antes de cambiar código: `docs/ARQUITECTURA.md`. Pendientes e ideas: `docs/ROADMAP.md`.
 

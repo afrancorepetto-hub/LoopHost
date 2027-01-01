@@ -12,17 +12,32 @@ String getActionName (Action a)
         case Action::Clear:        return "Borrar pista";
         case Action::NextTrack:    return "Pista siguiente";
         case Action::PrevTrack:    return "Pista anterior";
-        case Action::Track1:       return "Seleccionar pista 1";
-        case Action::Track2:       return "Seleccionar pista 2";
-        case Action::Track3:       return "Seleccionar pista 3";
-        case Action::Track4:       return "Seleccionar pista 4";
         case Action::StopAll:      return "Parar / Reanudar todo";
         case Action::MuteSelected: return "Mute pista seleccionada";
         case Action::ToggleMetronome: return "Metronomo on / off";
         case Action::TapTempo:     return "Tap tempo";
+        case Action::Track1:  case Action::Track2:  case Action::Track3:  case Action::Track4:
+        case Action::Track5:  case Action::Track6:  case Action::Track7:  case Action::Track8:
+        case Action::Track9:  case Action::Track10: case Action::Track11: case Action::Track12:
+        case Action::Track13: case Action::Track14: case Action::Track15: case Action::Track16:
+            return "Seleccionar pista " + String (trackForAction (a) + 1);
         case Action::NumActions:   break;
     }
     return {};
+}
+
+int trackForAction (Action a)
+{
+    if (a >= Action::Track1 && a <= Action::Track4)
+        return (int) a - (int) Action::Track1;
+    if (a >= Action::Track5 && a <= Action::Track16)
+        return 4 + (int) a - (int) Action::Track5;
+    return -1;
+}
+
+Action actionForTrack (int track)
+{
+    return (Action) (track < 4 ? (int) Action::Track1 + track : (int) Action::Track5 + track - 4);
 }
 
 String MidiBinding::describe() const
@@ -43,7 +58,7 @@ LooperEngine::LooperEngine()
     formatManager.addDefaultFormats();
     for (auto& b : bindings) b.store (0);
     globalChain.reserve (maxGlobalSlots);
-    for (int i = 0; i < numTracks; ++i)
+    for (int i = 0; i < maxTracks; ++i)
     {
         armedStart[(size_t) i] = finishAt[(size_t) i] = autoFinishAt[(size_t) i] = -1;
         armedBeatsLeft[(size_t) i].store (-1);
@@ -139,7 +154,7 @@ LooperEngine::PluginSlot* LooperEngine::findSlot (int track, int slot)
     if (track == globalRig)
         return isPositiveAndBelow (slot, (int) globalChain.size()) ? globalChain[(size_t) slot].get() : nullptr;
 
-    if (! isPositiveAndBelow (track, numTracks))
+    if (! isPositiveAndBelow (track, getNumTracks()))
         return nullptr;
 
     auto& t = tracks[(size_t) track];
@@ -332,7 +347,7 @@ void LooperEngine::tapTempo()
 
 void LooperEngine::clearAllLoops()
 {
-    for (int i = 0; i < numTracks; ++i)
+    for (int i = 0; i < maxTracks; ++i)
         if (tracks[(size_t) i].loop.state.load() != LoopState::Empty || getArmedBeatsLeft (i) >= 0)
             sendCommand (i, LoopCmd::Clear);
 }
@@ -404,7 +419,7 @@ void LooperEngine::doAction (Action a)
                         break;
                     }
                     // Si otra pista está grabando, se cierra primero.
-                    for (int i = 0; i < numTracks; ++i)
+                    for (int i = 0; i < maxTracks; ++i)
                         if (i != sel && tracks[(size_t) i].loop.state.load() == LoopState::Recording)
                             sendCommand (i, LoopCmd::FinishRecord);
                     sendCommand (sel, LoopCmd::StartRecord);
@@ -438,12 +453,8 @@ void LooperEngine::doAction (Action a)
             sendCommand (sel, LoopCmd::Clear);
             break;
 
-        case Action::NextTrack: selectTrack ((sel + 1) % numTracks); break;
-        case Action::PrevTrack: selectTrack ((sel + numTracks - 1) % numTracks); break;
-        case Action::Track1: selectTrack (0); break;
-        case Action::Track2: selectTrack (1); break;
-        case Action::Track3: selectTrack (2); break;
-        case Action::Track4: selectTrack (3); break;
+        case Action::NextTrack: selectTrack ((sel + 1) % getNumTracks()); break;
+        case Action::PrevTrack: selectTrack ((sel + getNumTracks() - 1) % getNumTracks()); break;
 
         case Action::StopAll:
         {
@@ -453,7 +464,7 @@ void LooperEngine::doAction (Action a)
                 auto s = t.loop.state.load();
                 anyRunning = anyRunning || s == LoopState::Playing || s == LoopState::Overdubbing || s == LoopState::Recording;
             }
-            for (int i = 0; i < numTracks; ++i)
+            for (int i = 0; i < maxTracks; ++i)
             {
                 auto s = tracks[(size_t) i].loop.state.load();
                 if (anyRunning)
@@ -483,6 +494,15 @@ void LooperEngine::doAction (Action a)
             tapTempo();
             break;
 
+        case Action::Track1:  case Action::Track2:  case Action::Track3:  case Action::Track4:
+        case Action::Track5:  case Action::Track6:  case Action::Track7:  case Action::Track8:
+        case Action::Track9:  case Action::Track10: case Action::Track11: case Action::Track12:
+        case Action::Track13: case Action::Track14: case Action::Track15: case Action::Track16:
+            // Elegir una pista que no existe no hace nada.
+            if (const int t = trackForAction (a); isPositiveAndBelow (t, getNumTracks()))
+                selectTrack (t);
+            break;
+
         case Action::NumActions: break;
     }
 
@@ -491,7 +511,7 @@ void LooperEngine::doAction (Action a)
 
 void LooperEngine::selectTrack (int t)
 {
-    t = jlimit (0, numTracks - 1, t);
+    t = jlimit (0, getNumTracks() - 1, t);
     const int prev = selected.load();
     if (t == prev)
         return;
@@ -504,6 +524,86 @@ void LooperEngine::selectTrack (int t)
     tracks[(size_t) prev].needsNotesOff.store (true);
     selected.store (t);
     sendChangeMessage();
+}
+
+//==============================================================================
+// Cantidad de pistas (hilo de mensajes)
+bool LooperEngine::isTrackInUse (int i) const
+{
+    if (! isPositiveAndBelow (i, getNumTracks()))
+        return false;
+
+    auto& t = tracks[(size_t) i];
+    bool used = t.loop.state.load() != LoopState::Empty || getArmedBeatsLeft (i) >= 0 || t.instrument.plugin != nullptr;
+    for (auto& f : t.fx)
+        used = used || f.plugin != nullptr;
+    return used;
+}
+
+void LooperEngine::allocateLoop (int i)
+{
+    auto& loop = tracks[(size_t) i].loop;
+    const int capacity = i < getNumTracks() ? (int) (maxLoopSeconds * allocatedRate) : 0;
+    if (loop.getCapacity() != capacity)
+        loop.allocate (capacity);
+}
+
+// Deja la pista vacía y sin nada agendado. Con layoutLock tomado: no reserva
+// ni libera memoria, así el audio espera lo menos posible.
+void LooperEngine::dropTrack (int i)
+{
+    auto& loop = tracks[(size_t) i].loop;
+    cancelArm (i);
+    finishAt[(size_t) i] = autoFinishAt[(size_t) i] = -1;
+    closing[(size_t) i].store (false);
+    loop.handleCommand (LoopCmd::Clear, clock, 0, 0);   // si era la maestra en grabación, libera el reloj
+    loop.pending.store (LoopCmd::None);
+}
+
+bool LooperEngine::setNumTracks (int n)
+{
+    n = jlimit (1, maxTracks, n);
+    const int old = getNumTracks();
+
+    if (n > old)
+    {
+        // El audio todavía no mira estas pistas: se reserva la memoria con
+        // tranquilidad y recién después se habilitan.
+        const int capacity = (int) (maxLoopSeconds * allocatedRate);   // 0 si el audio no arrancó
+        try
+        {
+            for (int i = old; i < n; ++i)
+                tracks[(size_t) i].loop.allocate (capacity);
+        }
+        catch (const std::bad_alloc&)
+        {
+            for (int i = old; i < n; ++i)
+                tracks[(size_t) i].loop.allocate (0);
+            return false;
+        }
+        const SpinLock::ScopedLockType l (layoutLock);
+        trackCount.store (n);
+    }
+    else if (n < old)
+    {
+        {
+            const SpinLock::ScopedLockType l (layoutLock);
+            for (int i = n; i < old; ++i)
+                dropTrack (i);
+            selected.store (jmin (selected.load(), n - 1));
+            trackCount.store (n);
+        }
+
+        // Ya nadie las usa: se sacan los plugins y se devuelve la memoria.
+        for (int i = n; i < old; ++i)
+        {
+            resetTrack (tracks[(size_t) i]);
+            tracks[(size_t) i].loop.allocate (0);
+        }
+    }
+
+    sendChangeMessage();
+    return true;
 }
 
 //==============================================================================
@@ -596,7 +696,7 @@ void LooperEngine::prepareInternal (double sr, int block, int inLat, int outLat)
     masterBars = 0;
     lastBeatValid = false;
     clickRemaining = 0;
-    for (int i = 0; i < numTracks; ++i)
+    for (int i = 0; i < maxTracks; ++i)
     {
         armedStart[(size_t) i] = finishAt[(size_t) i] = autoFinishAt[(size_t) i] = -1;
         armedBeatsLeft[(size_t) i].store (-1);
@@ -604,18 +704,16 @@ void LooperEngine::prepareInternal (double sr, int block, int inLat, int outLat)
     }
 
     // Los loops se reservan de nuevo solo si cambia la frecuencia de muestreo.
-    const bool realloc = allocatedRate != (int) sampleRate;
     clock.reset();
-    if (realloc)
-        allocatedRate = (int) sampleRate;
+    allocatedRate = (int) sampleRate;
 
-    for (auto& t : tracks)
+    for (int i = 0; i < maxTracks; ++i)
     {
+        auto& t = tracks[(size_t) i];
         t.live.setSize (2, maxBlock);
-        if (realloc)
-            t.loop.allocate ((int) (maxLoopSeconds * sampleRate));
-        else if (! t.loop.isEmptyAndIdle())
+        if (! t.loop.isEmptyAndIdle())
             t.loop.allocate (t.loop.getCapacity());  // el reloj se reinició: se vacían
+        allocateLoop (i);
 
         const SpinLock::ScopedLockType l (t.chainLock);
         if (t.instrument.plugin) t.instrument.plugin->prepareToPlay (sampleRate, maxBlock);
@@ -699,6 +797,16 @@ void LooperEngine::audioDeviceIOCallbackWithContext (const float* const* in, int
 {
     ScopedNoDenormals noDenormals;
 
+    // Solo está ocupado en el instante en que se agrega o quita una pista.
+    const SpinLock::ScopedTryLockType layout (layoutLock);
+    if (! layout.isLocked())
+    {
+        for (int ch = 0; ch < numOut; ++ch)
+            if (out[ch] != nullptr)
+                FloatVectorOperations::clear (out[ch], numSamples);
+        return;
+    }
+
     incomingMidi.clear();
     midiCollector.removeNextBlockOfMessages (incomingMidi, numSamples);
 
@@ -763,7 +871,7 @@ int64_t LooperEngine::nextEventIn (int n) const
         const auto d = at - globalSamples;
         if (d > 0 && d < n && (best < 0 || d < best)) best = d;
     };
-    for (int i = 0; i < numTracks; ++i)
+    for (int i = 0; i < maxTracks; ++i)
     {
         consider (armedStart[(size_t) i]);
         consider (finishAt[(size_t) i]);
@@ -838,7 +946,7 @@ void LooperEngine::startRecordingNow (int i)
 void LooperEngine::armOrStart (int i)
 {
     // Solo una pista en cuenta a la vez.
-    for (int k = 0; k < numTracks; ++k)
+    for (int k = 0; k < maxTracks; ++k)
         if (k != i && armedStart[(size_t) k] >= 0)
             cancelArm (k);
 
@@ -884,7 +992,7 @@ void LooperEngine::armOrStart (int i)
     int64_t target = gridOrigin + llround (k * bar);
 
     // Si el maestro todavía se está cerrando, no arrancar antes del cierre.
-    for (int m = 0; m < numTracks; ++m)
+    for (int m = 0; m < maxTracks; ++m)
         if (finishAt[(size_t) m] >= 0 && finishIsMaster[(size_t) m])
             target = jmax (target, finishAt[(size_t) m]);
 
@@ -982,7 +1090,7 @@ void LooperEngine::requestFinish (int i, bool thenStop)
 
 void LooperEngine::processScheduled()
 {
-    for (int i = 0; i < numTracks; ++i)
+    for (int i = 0; i < maxTracks; ++i)
     {
         if (armedStart[(size_t) i] >= 0 && armedStart[(size_t) i] <= globalSamples)
             startRecordingNow (i);
@@ -1103,7 +1211,7 @@ void LooperEngine::renderMetronome (int n)
         lastBeatValid = false;
     }
 
-    for (int i = 0; i < numTracks; ++i)
+    for (int i = 0; i < maxTracks; ++i)
     {
         const auto a = armedStart[(size_t) i];
         // Tiempos que faltan, contando el actual: 4, 3, 2, 1
@@ -1156,13 +1264,13 @@ void LooperEngine::processChunk (const float* const* in, int numIn, int start, i
     processScheduled();
 
     // 2) Comandos: primero los que cierran, después los que arrancan.
-    std::array<int, numTracks> cmds {};
-    for (int i = 0; i < numTracks; ++i)
+    std::array<int, maxTracks> cmds {};
+    for (int i = 0; i < maxTracks; ++i)
         cmds[(size_t) i] = tracks[(size_t) i].loop.pending.load();
 
     for (int pass = 0; pass < 2; ++pass)
     {
-        for (int i = 0; i < numTracks; ++i)
+        for (int i = 0; i < maxTracks; ++i)
         {
             const int c = cmds[(size_t) i];
             if (c == LoopCmd::None || LoopCmd::isStart (c) != (pass == 1))
@@ -1209,6 +1317,7 @@ void LooperEngine::processChunk (const float* const* in, int numIn, int start, i
     mix.clear (0, n);
 
     // 5) Cada pista: (rig o entrada directa | instrumento) -> efectos -> loop
+    const int numTracks = trackCount.load();
     for (int i = 0; i < numTracks; ++i)
     {
         auto& t = tracks[(size_t) i];
@@ -1327,7 +1436,8 @@ std::unique_ptr<XmlElement> LooperEngine::createStateXml()
     for (int s = 0; s < (int) globalChain.size(); ++s)
         writeSlot (*gx, *globalChain[(size_t) s], s);
 
-    for (int i = 0; i < numTracks; ++i)
+    // La cantidad de pistas del proyecto es la cantidad de TRACK.
+    for (int i = 0; i < getNumTracks(); ++i)
     {
         auto& t = tracks[(size_t) i];
         auto* tx = xml->createNewChildElement ("TRACK");
@@ -1343,17 +1453,29 @@ std::unique_ptr<XmlElement> LooperEngine::createStateXml()
     return xml;
 }
 
-void LooperEngine::resetSetup()
+// Saca los plugins de una pista y la vuelve a los valores por defecto.
+void LooperEngine::resetTrack (Track& t)
 {
-    std::vector<std::unique_ptr<AudioPluginInstance>> old;
-    std::vector<std::unique_ptr<PluginSlot>> oldGlobal;
-
-    for (auto& t : tracks)
+    std::vector<std::unique_ptr<AudioPluginInstance>> old;   // se destruyen fuera del lock
+    old.reserve (1 + numFxSlots);
     {
         const SpinLock::ScopedLockType l (t.chainLock);
         old.push_back (std::move (t.instrument.plugin));
         for (auto& f : t.fx) old.push_back (std::move (f.plugin));
     }
+    t.inputMode.store (In1);
+    t.useGlobal.store (true);
+    t.volume.store (0.8f);
+    t.muted.store (false);
+    t.needsNotesOff.store (true);
+    t.instrument.bypass.store (false);
+    for (auto& f : t.fx) f.bypass.store (false);
+}
+
+void LooperEngine::resetSetup()
+{
+    std::vector<std::unique_ptr<PluginSlot>> oldGlobal;
+
     {
         const SpinLock::ScopedLockType l (globalLock);
         oldGlobal.swap (globalChain);
@@ -1361,15 +1483,8 @@ void LooperEngine::resetSetup()
     }
 
     for (auto& t : tracks)
-    {
-        t.inputMode.store (In1);
-        t.useGlobal.store (true);
-        t.volume.store (0.8f);
-        t.muted.store (false);
-        t.needsNotesOff.store (true);
-        t.instrument.bypass.store (false);
-        for (auto& f : t.fx) f.bypass.store (false);
-    }
+        resetTrack (t);
+    setNumTracks (defaultTracks);
 
     tempoEnabled.store (false);
     bpm.store (120.0);
@@ -1379,8 +1494,7 @@ void LooperEngine::resetSetup()
     clickMode.store (ClickWhileRecording);
     clickVolume.store (0.5f);
 
-    old.clear();        // se destruyen fuera de los locks
-    oldGlobal.clear();
+    oldGlobal.clear();   // se destruyen fuera del lock
     sendChangeMessage();
 }
 
@@ -1419,7 +1533,16 @@ void LooperEngine::restoreSlot (int track, int slot, const XmlElement& sx, Strin
 
 void LooperEngine::restoreStateXml (const XmlElement& xml, StringArray* failed)
 {
-    selected.store (jlimit (0, numTracks - 1, xml.getIntAttribute ("selected", 0)));
+    int wanted = 0;
+    for (auto* tx : xml.getChildWithTagNameIterator ("TRACK"))
+    {
+        ignoreUnused (tx);
+        ++wanted;
+    }
+    if (! setNumTracks (wanted > 0 ? wanted : defaultTracks) && failed != nullptr)
+        failed->add ("Pistas " + String (getNumTracks() + 1) + " a " + String (jmin (wanted, maxTracks)) + " (no alcanza la memoria)");
+
+    selected.store (jlimit (0, getNumTracks() - 1, xml.getIntAttribute ("selected", 0)));
     if (xml.hasAttribute ("master"))
         masterVolume.store ((float) xml.getDoubleAttribute ("master", 0.8));
 
@@ -1441,7 +1564,7 @@ void LooperEngine::restoreStateXml (const XmlElement& xml, StringArray* failed)
     int i = 0;
     for (auto* tx : xml.getChildWithTagNameIterator ("TRACK"))
     {
-        if (i >= numTracks) break;
+        if (i >= getNumTracks()) break;
         auto& t = tracks[(size_t) i];
         t.inputMode.store (tx->getIntAttribute ("input", In1));
         t.useGlobal.store (tx->getBoolAttribute ("useGlobal", true));
