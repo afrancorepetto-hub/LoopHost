@@ -4,6 +4,10 @@ on:
   push:
   workflow_dispatch:
 
+# Para publicar una version descargable: crear un tag "vX.Y.Z" (ver CLAUDE.md).
+permissions:
+  contents: write
+
 jobs:
   windows:
     runs-on: windows-latest
@@ -55,7 +59,23 @@ jobs:
       - name: Test del looper
         run: build\LoopCoreTest_artefacts\Release\LoopCoreTest.exe
 
+      - name: Test de integracion (motor + plugins VST3 de prueba)
+        run: build\EngineTest_artefacts\Release\EngineTest.exe build
+
       - uses: actions/upload-artifact@v4
         with:
           name: LoopHost-Windows
           path: build/LoopHost_artefacts/Release/LoopHost.exe
+
+      # Solo al subir un tag vX.Y.Z: publica el .exe en la pagina de Releases
+      - name: Empaquetar release
+        if: startsWith(github.ref, 'refs/tags/v')
+        shell: pwsh
+        run: Compress-Archive -Path build/LoopHost_artefacts/Release/LoopHost.exe, README.md -DestinationPath "LoopHost-${{ github.ref_name }}-Windows.zip"
+
+      - name: Publicar release
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: LoopHost-*-Windows.zip
+          generate_release_notes: true

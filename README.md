@@ -20,6 +20,8 @@ Lo que se graba en el loop es la señal **ya procesada** por los efectos de esa 
 
 ## Cómo obtener el .exe
 
+**La forma normal**: en GitHub, pestaña **Releases** (columna derecha del repo) → última versión → bajar `LoopHost-vX.Y.Z-Windows.zip`. Para versiones de prueba entre releases: pestaña **Actions** → última ejecución en verde → *Artifacts* → **LoopHost-Windows**. En los dos casos hay que tener la sesión de GitHub iniciada.
+
 ### Opción A: GitHub Actions (no hace falta instalar nada)
 1. Creá un repositorio en GitHub (puede ser privado) y subí esta carpeta completa, incluida `.github`.
 2. En la pestaña **Actions** se ejecuta "Compilar para Windows" (tarda unos 15 a 20 min la primera vez).
@@ -137,9 +139,13 @@ Si borrás todas las pistas, el loop maestro se reinicia y el próximo que grabe
 
 ## Código
 
+Detalle técnico en [docs/ARQUITECTURA.md](docs/ARQUITECTURA.md), pendientes en [docs/ROADMAP.md](docs/ROADMAP.md) y versiones en [CHANGELOG.md](CHANGELOG.md).
+
 - `Source/LoopTrack.h`: lógica del looper (sincronía, overdub, deshacer, latencia). Sin dependencias de interfaz.
 - `Source/LooperEngine.*`: audio, rig global, host de plugins, MIDI y pedales, proyectos.
 - `Source/MainComponent.*`, `Source/Main.cpp`: interfaz.
-- `Tests/LoopCoreTest.cpp`: tests del looper (se ejecutan al compilar con el script o en Actions).
+- `Tests/LoopCoreTest.cpp`: tests del looper.
+- `Tests/EngineTest.cpp` y `Tests/TestPlugins/`: test de integración del motor con dos VST3 de prueba.
+- Los dos tests se ejecutan en cada compilación de GitHub Actions.
 
 Hecho con [JUCE 8](https://juce.com) (licencia GPLv3 para uso personal / código abierto). El ASIO SDK de Steinberg también está disponible bajo GPLv3.

@@ -15,6 +15,7 @@ cmake --build build --config Release --parallel
 if errorlevel 1 goto :error
 
 build\LoopCoreTest_artefacts\Release\LoopCoreTest.exe
+build\EngineTest_artefacts\Release\EngineTest.exe build
 echo.
 echo Listo: build\LoopHost_artefacts\Release\LoopHost.exe
 goto :eof
