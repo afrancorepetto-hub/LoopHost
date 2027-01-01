@@ -156,7 +156,7 @@ Todo en el hilo de audio, dentro de `LooperEngine` (el `LoopTrack` solo recibe `
 
 | Dónde | Cómo |
 |---|---|
-| GitHub Actions | Cada push compila en Windows, corre los dos tests y deja el artefacto `LoopHost-Windows`. Un tag `vX.Y.Z` además publica un Release. |
+| GitHub Actions | Cada push compila en Windows, corre los dos tests y deja el artefacto `LoopHost-Windows`. Al crear una release con tag `vX.Y.Z` en GitHub, el workflow le agrega el `.zip` con el `.exe`. |
 | Windows local | `compilar-windows.bat [carpeta ASIO SDK]` con Visual Studio 2022+. |
 | Linux | `cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DLOOPHOST_NO_LTO=ON && cmake --build build` |
 

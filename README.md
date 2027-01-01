@@ -20,7 +20,7 @@ Lo que se graba en el loop es la señal **ya procesada** por los efectos de esa 
 
 ## Cómo obtener el .exe
 
-**La forma normal**: en GitHub, pestaña **Releases** (columna derecha del repo) → última versión → bajar `LoopHost-vX.Y.Z-Windows.zip`. Para versiones de prueba entre releases: pestaña **Actions** → última ejecución en verde → *Artifacts* → **LoopHost-Windows**. En los dos casos hay que tener la sesión de GitHub iniciada.
+**La forma normal**: en GitHub, sección **Releases** (columna derecha del repo) → última versión → bajar `LoopHost-vX.Y.Z-Windows.zip`. Para versiones de prueba entre releases: pestaña **Actions** → última ejecución en verde → *Artifacts* → **LoopHost-Windows**. En los dos casos hay que tener la sesión de GitHub iniciada.
 
 ### Opción A: GitHub Actions (no hace falta instalar nada)
 1. Creá un repositorio en GitHub (puede ser privado) y subí esta carpeta completa, incluida `.github`.

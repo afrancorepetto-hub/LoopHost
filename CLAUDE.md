@@ -19,9 +19,11 @@ No se puede compilar para Windows desde Linux (JUCE 8 rechaza MinGW). El `.exe` 
 
 ## Publicar una versión
 
-1. Subir `VERSION` en `project(...)` de `CMakeLists.txt`.
-2. Agregar la entrada en `CHANGELOG.md`.
-3. `git tag vX.Y.Z && git push --tags`: el workflow publica `LoopHost-vX.Y.Z-Windows.zip` en Releases.
+1. Subir `VERSION` en `project(LoopHost VERSION ...)` de `CMakeLists.txt` y agregar la entrada en `CHANGELOG.md`; hacer push.
+2. La release la crea Antonio en GitHub: *Releases → Draft a new release → Choose a tag → escribir `vX.Y.Z` → Create new tag → Publish release*.
+3. Ese tag dispara el workflow, que compila y agrega `LoopHost-vX.Y.Z-Windows.zip` a la release.
+
+Desde la sesión de Claude no se pueden subir tags: no intentar otras vías para publicar.
 
 ## Reglas
 
